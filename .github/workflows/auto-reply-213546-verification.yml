@@ -1,0 +1,45 @@
+name: Verify remaining routed auto-reply batches for issue 213546
+on:
+  push:
+    branches: [verification/foldertail-auto-reply-213546]
+permissions:
+  contents: read
+jobs:
+  folder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.12.1'
+      - name: Install locked dependencies
+        run: |
+          npm install --global pnpm@12.15.0
+          pnpm install --frozen-lockfile --prefer-offline --ignore-scripts
+      - name: Run the five remaining folder batches with a 10 GiB cgroup limit
+        run: |
+          export REPLY_INCLUDE_FILE="$RUNNER_TEMP/auto-reply-213546-remaining.json"
+          env -u CI -u GITHUB_ACTIONS node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import fs from "node:fs";
+          import { createVitestRunSpecs } from "./scripts/test-projects.test-support.mts";
+          const selection = ["src/auto-reply/reply"];
+          const config = "test/vitest/vitest.auto-reply.config.ts";
+          const identify = ({ config, includePatterns }) => ({ config, includePatterns });
+          const all = createVitestRunSpecs(selection).map(identify).filter((spec) => spec.config === config);
+          assert.deepEqual(all.map((spec) => spec.includePatterns.length), [29, 29, 29, 29, 29, 29, 29, 28]);
+          const remaining = all.slice(3);
+          fs.writeFileSync(process.env.REPLY_INCLUDE_FILE, JSON.stringify(remaining.flatMap((spec) => spec.includePatterns)));
+          const actual = createVitestRunSpecs(selection, {
+            baseEnv: { ...process.env, OPENCLAW_VITEST_INCLUDE_FILE: process.env.REPLY_INCLUDE_FILE }
+          }).map(identify);
+          assert.deepEqual(actual, remaining);
+          console.log("Validated the exact five remaining folder invocations, 144 files.");
+          JS
+          sudo systemd-run --scope --quiet -p MemoryMax=10G -p MemorySwapMax=0 -p MemoryAccounting=yes \
+            runuser -u "$(id -un)" -- env -u CI -u GITHUB_ACTIONS "PATH=$PATH" "OPENCLAW_VITEST_RUNTIME=bun" \
+            "OPENCLAW_VITEST_INCLUDE_FILE=$REPLY_INCLUDE_FILE" \
+            bash .github/verification/auto-reply-213546-memory.sh folder
