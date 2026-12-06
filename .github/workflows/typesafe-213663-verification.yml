@@ -1,0 +1,72 @@
+name: Verify TypeSafe issue 213663
+on:
+  push:
+    branches: [verification/typesafe-213663]
+
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+
+jobs:
+  typesafe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.12.1'
+      - name: Install locked workspace dependencies
+        run: |
+          npm install --global pnpm@12.15.0
+          pnpm install --frozen-lockfile --prefer-offline --ignore-scripts
+      - name: TypeSafe test suite
+        run: pnpm test:extension typesafe --maxWorkers=1
+      - name: Decision inference integration
+        if: success() || failure()
+        run: pnpm test src/agents/decision-inference.integration.test.ts --maxWorkers=1
+      - name: Generated validators and changed files
+        if: success() || failure()
+        run: |
+          pnpm static:validators:check
+          pnpm exec oxfmt --check extensions/typesafe/src/client.test.ts extensions/typesafe/src/schema-definition.ts extensions/typesafe/src/schema-validator.generated.js
+          pnpm exec oxlint extensions/typesafe/src/client.test.ts extensions/typesafe/src/schema-definition.ts extensions/typesafe/src/schema-validator.generated.js
+
+  ollama:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.12.1'
+      - name: Install locked workspace dependencies
+        run: |
+          npm install --global pnpm@12.15.0
+          pnpm install --frozen-lockfile --prefer-offline --ignore-scripts
+      - name: Real Ollama System One request
+        shell: bash
+        run: |
+          ollama_dir="$RUNNER_TEMP/typesafe-ollama"
+          mkdir -p "$ollama_dir/binroot" "$ollama_dir/models"
+          curl --fail --location --retry 2 --silent --show-error \
+            https://github.com/ollama/ollama/releases/download/v0.40.21/ollama-linux-amd64.tar.zst \
+            --output "$ollama_dir/ollama.tar.zst"
+          printf '%s  %s\n' cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b "$ollama_dir/ollama.tar.zst" | sha256sum --check
+          tar --zstd --exclude='*/cuda*' --exclude='*/rocm*' --exclude='*/vulkan*' --exclude='*/cuda*/*' -xf "$ollama_dir/ollama.tar.zst" -C "$ollama_dir/binroot"
+          rm "$ollama_dir/ollama.tar.zst"
+          export OLLAMA_HOST=127.0.0.1:18541 OLLAMA_MODELS="$ollama_dir/models" OLLAMA_NO_CLOUD=1
+          ollama_bin="$ollama_dir/binroot/bin/ollama"
+          "$ollama_bin" serve > "$ollama_dir/server.log" 2>&1 &
+          ollama_pid=$!
+          trap 'exit_status=$?; if [ "$exit_status" -ne 0 ]; then tail -70 "$ollama_dir/server.log"; fi; kill "$ollama_pid" 2>/dev/null || true' EXIT
+          curl --fail --retry-connrefused --retry 20 --retry-delay 1 --silent --show-error http://127.0.0.1:18541/api/version
+          "$ollama_bin" pull tev1:0.8b
+          "$ollama_bin" cp tev1:0.8b nimble-v3-soly:q4-nx16
+          node --import ./scripts/tsx.mjs .github/verification/typesafe-213663.mts
