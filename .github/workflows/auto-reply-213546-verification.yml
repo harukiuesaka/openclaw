@@ -1,0 +1,22 @@
+name: Confirm the auto-reply regression before issue 213546
+on:
+  push:
+    branches: [verification/red-auto-reply-213546]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.12.1'
+      - run: |
+          npm install --global pnpm@12.15.0
+          pnpm install --frozen-lockfile --prefer-offline --ignore-scripts
+      - name: Planner regression on the original source
+        run: OPENCLAW_VITEST_RUNTIME=node pnpm test test/scripts/auto-reply-test-processes.test.ts --maxWorkers=1
