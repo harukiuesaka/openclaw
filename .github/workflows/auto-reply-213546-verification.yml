@@ -1,0 +1,34 @@
+name: Check auto-reply tooling changes for issue 213546
+on:
+  push:
+    branches: [verification/static-auto-reply-213546]
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.12.1'
+      - name: Install locked dependencies
+        run: |
+          npm install --global pnpm@12.15.0
+          pnpm install --frozen-lockfile --prefer-offline --ignore-scripts
+      - name: Typecheck the scripts test leaf
+        run: node scripts/run-tsgo.mjs -p test/tsconfig/tsconfig.test.root.scripts.json --incremental
+      - name: Lint changed scripts
+        if: success() || failure()
+        run: >
+          node scripts/run-oxlint.mjs --tsconfig config/tsconfig/oxlint.scripts.json
+          scripts/lib/auto-reply-test-plan.mts scripts/lib/gateway-server-test-plan.mts
+          scripts/lib/vitest-cli-mode.mts scripts/run-vitest.mts scripts/test-projects.test-support.mts
+      - name: Lint the regression test
+        if: success() || failure()
+        run: >
+          node scripts/run-oxlint.mjs --tsconfig test/tsconfig/tsconfig.test.root.scripts.json
+          test/scripts/auto-reply-test-processes.test.ts
