@@ -1,0 +1,44 @@
+name: Verify bounded auto-reply execution for issue 213546
+on:
+  push:
+    branches: [verification/fixed-auto-reply-213546]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [node, bun, direct, folder]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.12.1'
+      - name: Install locked dependencies
+        run: |
+          npm install --global pnpm@12.15.0
+          pnpm install --frozen-lockfile --prefer-offline --ignore-scripts
+      - name: Focused planner and launcher tests
+        if: matrix.lane == 'bun' || matrix.lane == 'node'
+        env:
+          OPENCLAW_VITEST_RUNTIME: ${{ matrix.lane }}
+        run: pnpm test test/scripts/auto-reply-test-processes.test.ts test/scripts/test-projects.test.ts test/scripts/test-projects-routing.test.ts test/scripts/run-vitest.test.ts --maxWorkers=1
+      - name: Tooling test typecheck and format
+        if: matrix.lane == 'node' && (success() || failure())
+        run: |
+          git diff HEAD~2 HEAD~1 --check
+          node scripts/run-tsgo.mjs -p test/tsconfig/tsconfig.test.root.tooling.json --incremental
+          pnpm exec oxfmt --check scripts/lib/auto-reply-test-plan.mts scripts/lib/gateway-server-test-plan.mts scripts/lib/vitest-cli-mode.mts scripts/run-vitest.mts scripts/test-projects.test-support.mts test/scripts/auto-reply-test-processes.test.ts
+      - name: Execute Bun tests with a 10 GiB cgroup limit
+        if: matrix.lane == 'direct' || matrix.lane == 'folder'
+        env:
+          REPLY_SELECTION: ${{ matrix.lane }}
+        run: |
+          sudo systemd-run --scope --quiet -p MemoryMax=10G -p MemorySwapMax=0 -p MemoryAccounting=yes \
+            runuser -u "$(id -un)" -- env -u CI -u GITHUB_ACTIONS "PATH=$PATH" "OPENCLAW_VITEST_RUNTIME=bun" \
+            bash .github/verification/auto-reply-213546-memory.sh "$REPLY_SELECTION"
