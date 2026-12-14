@@ -131,6 +131,54 @@ it("wraps malformed browser status JSON through tab recovery", async () => {
   );
 });
 
+it("reports a Meet product redirect on the same tracked tab during status inspection", async () => {
+  const targetId = "tracked-meet-tab";
+  const redirectedUrl = "https://workspace.google.com/products/meet/?hl=en";
+  const paths: unknown[] = [];
+  let evaluatedTargetId: unknown;
+  const gatewayRequest: TestGatewayRequest = vi.fn(async (_method, params) => {
+    paths.push(params.path);
+    if (params.path === "/tabs") {
+      return { tabs: [{ targetId, title: "Google Meet", url: redirectedUrl }] };
+    }
+    if (params.path === "/tabs/focus") {
+      return { ok: true };
+    }
+    if (params.path === "/act") {
+      evaluatedTargetId = (params.body as { targetId: unknown }).targetId;
+      const fn = (params.body as { fn: string }).fn;
+      const result = await runInNewContext(`(${fn})()`, {
+        URL,
+        window: {},
+        document: { body: { textContent: "" }, title: "Google Meet" },
+        location: { href: redirectedUrl, hostname: "workspace.google.com" },
+      });
+      return { result };
+    }
+    return unexpected();
+  });
+
+  const recovered = await recover(gatewayRequest, {
+    trackedMeetingUrl: MEET_URL,
+    trackedTargetId: targetId,
+    url: MEET_URL,
+  });
+
+  expect(recovered).toMatchObject({
+    found: true,
+    targetId,
+    browser: {
+      inCall: false,
+      manualAction: {
+        reason: "browser-control-unavailable",
+        message: expect.stringContaining("Return to the meeting URL"),
+      },
+    },
+  });
+  expect(paths).toEqual(["/tabs", "/tabs/focus", "/act"]);
+  expect(evaluatedTargetId).toBe(targetId);
+});
+
 it("caps browser gateway timeout padding", async () => {
   const joinTimeoutMs = Number.MAX_SAFE_INTEGER;
   const manualAction = { reason: "meet-admission-required", message: "Waiting for admission" };

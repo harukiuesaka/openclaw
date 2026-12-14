@@ -74,3 +74,40 @@ it.each([
   expect(setTimeout).not.toHaveBeenCalled();
   expect(setItem).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["https://workspace.google.com/products/meet?hl=en", "browser-control-unavailable"],
+  ["https://workspace.google.com/products/meet/?hl=en", "browser-control-unavailable"],
+  ["https://accounts.google.com/signin", "google-login-required"],
+  ["https://workspace.google.com/products/drive", undefined],
+  ["https://meet.google.com/meet/abc-defg-hij?hl=en", undefined],
+] as const)("classifies the page URL for status: %s", async (href, expectedReason) => {
+  const source = meetStatusScript({
+    allowMicrophone: true,
+    autoJoin: false,
+    captureCaptions: false,
+    guestName: "OpenClaw Agent",
+  });
+  const result = JSON.parse(
+    String(
+      await runInNewContext(`(${source})()`, {
+        window: {},
+        document: {
+          body: { textContent: "" },
+          title: "Google Meet",
+          querySelector: () => null,
+          querySelectorAll: () => [],
+        },
+        location: { href, hostname: new URL(href).hostname },
+        sessionStorage: { getItem: () => null, setItem: () => {} },
+        setTimeout: () => {},
+        URL,
+      }),
+    ),
+  );
+
+  expect(result.manualAction?.reason).toBe(expectedReason);
+  if (expectedReason === "browser-control-unavailable") {
+    expect(result.manualAction.message).toContain("page changed");
+  }
+});

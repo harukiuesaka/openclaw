@@ -35,6 +35,22 @@ export function meetStatusScript(params: {
   const captionSessionId = ${JSON.stringify(params.captionSessionId)};
   const captureCaptions = ${JSON.stringify(params.captureCaptions)};
   const readOnly = ${JSON.stringify(Boolean(params.readOnly))};
+  const currentUrl = new URL(location.href);
+  if (
+    currentUrl.hostname.toLowerCase() === "workspace.google.com" &&
+    (currentUrl.pathname === "/products/meet" || currentUrl.pathname === "/products/meet/")
+  ) {
+    return JSON.stringify({
+      inCall: false,
+      manualAction: manualActionFor(
+        "browser-control-unavailable",
+        "The page changed when the tab left the meeting page for the Google Meet product page. Return to the meeting URL in the OpenClaw browser profile, then retry.",
+      ),
+      title: document.title,
+      url: location.href,
+      notes: [],
+    });
+  }
   const buttons = () => [...document.querySelectorAll('button')];
   const buttonLabel = (button) =>
     [
