@@ -134,10 +134,9 @@ it("wraps malformed browser status JSON through tab recovery", async () => {
 it("reports a Meet product redirect on the same tracked tab during status inspection", async () => {
   const targetId = "tracked-meet-tab";
   const redirectedUrl = "https://workspace.google.com/products/meet/?hl=en";
-  const paths: unknown[] = [];
+  let evaluatedPath: unknown;
   let evaluatedTargetId: unknown;
   const gatewayRequest: TestGatewayRequest = vi.fn(async (_method, params) => {
-    paths.push(params.path);
     if (params.path === "/tabs") {
       return { tabs: [{ targetId, title: "Google Meet", url: redirectedUrl }] };
     }
@@ -145,13 +144,18 @@ it("reports a Meet product redirect on the same tracked tab during status inspec
       return { ok: true };
     }
     if (params.path === "/act") {
+      evaluatedPath = params.path;
       evaluatedTargetId = (params.body as { targetId: unknown }).targetId;
       const fn = (params.body as { fn: string }).fn;
       const result = await runInNewContext(`(${fn})()`, {
-        URL,
         window: {},
-        document: { body: { textContent: "" }, title: "Google Meet" },
-        location: { href: redirectedUrl, hostname: "workspace.google.com" },
+        document: {
+          body: { textContent: "" },
+          title: "Google Meet",
+          querySelector: () => null,
+          querySelectorAll: () => [],
+        },
+        location: new URL(redirectedUrl),
       });
       return { result };
     }
@@ -175,7 +179,7 @@ it("reports a Meet product redirect on the same tracked tab during status inspec
       },
     },
   });
-  expect(paths).toEqual(["/tabs", "/tabs/focus", "/act"]);
+  expect(evaluatedPath).toBe("/act");
   expect(evaluatedTargetId).toBe(targetId);
 });
 

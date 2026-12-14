@@ -35,16 +35,16 @@ export function meetStatusScript(params: {
   const captionSessionId = ${JSON.stringify(params.captionSessionId)};
   const captureCaptions = ${JSON.stringify(params.captureCaptions)};
   const readOnly = ${JSON.stringify(Boolean(params.readOnly))};
-  const currentUrl = new URL(location.href);
+  const host = location.hostname.toLowerCase();
   if (
-    currentUrl.hostname.toLowerCase() === "workspace.google.com" &&
-    (currentUrl.pathname === "/products/meet" || currentUrl.pathname === "/products/meet/")
+    host === "workspace.google.com" &&
+    (location.pathname === "/products/meet" || location.pathname === "/products/meet/")
   ) {
     return JSON.stringify({
       inCall: false,
       manualAction: manualActionFor(
         "browser-control-unavailable",
-        "The page changed when the tab left the meeting page for the Google Meet product page. Return to the meeting URL in the OpenClaw browser profile, then retry.",
+        "This tab opened the Google Meet product page. Return to the meeting URL in the OpenClaw browser profile and retry.",
       ),
       title: document.title,
       url: location.href,
@@ -61,7 +61,6 @@ export function meetStatusScript(params: {
       .filter(Boolean)
       .join(" ");
   const pageText = text(document.body).toLowerCase();
-  const host = location.hostname.toLowerCase();
   const googleLoginRequired = host === "accounts.google.com" || /use your google account|to continue to google meet|choose an account|sign in to (join|continue)/i.test(pageText);
   if (!readOnly && host === "meet.google.com" && !googleLoginRequired && allowMicrophone && captionSessionId && !window.__openclawMeetPlayback?.early) {
     const inCall = buttons().some((button) => /leave call/i.test(buttonLabel(button)));

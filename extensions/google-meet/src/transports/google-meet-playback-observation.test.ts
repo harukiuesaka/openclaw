@@ -1,6 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 import { meetStatusScript } from "./google-meet-page-scripts.js";
+import { GOOGLE_MEET_PLATFORM_ADAPTER } from "./google-meet-platform-adapter.js";
 
 it("reloads an unobserved pre-join document at most once", async () => {
   const source = meetStatusScript({
@@ -87,7 +88,9 @@ it.each([
     autoJoin: false,
     captureCaptions: false,
     guestName: "OpenClaw Agent",
+    readOnly: true,
   });
+  const location = new URL(href);
   const result = JSON.parse(
     String(
       await runInNewContext(`(${source})()`, {
@@ -98,16 +101,18 @@ it.each([
           querySelector: () => null,
           querySelectorAll: () => [],
         },
-        location: { href, hostname: new URL(href).hostname },
+        location,
         sessionStorage: { getItem: () => null, setItem: () => {} },
         setTimeout: () => {},
-        URL,
       }),
     ),
   );
 
-  expect(result.manualAction?.reason).toBe(expectedReason);
-  if (expectedReason === "browser-control-unavailable") {
-    expect(result.manualAction.message).toContain("page changed");
+  const browser = GOOGLE_MEET_PLATFORM_ADAPTER.browser;
+  const parsed = browser.parseStatus({ result: JSON.stringify(result) });
+  if (!parsed) {
+    throw new Error("Expected the Google Meet status to parse.");
   }
+  expect(parsed.manualAction?.reason).toBe(expectedReason);
+  expect(browser.classifyManualAction(parsed)?.reason).toBe(expectedReason);
 });
