@@ -1,0 +1,73 @@
+name: Verify Google Meet issue 221998
+on:
+  push:
+    branches: [verification/meet-221998]
+
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+  UPSTREAM_BASE: 57656bd319deef12a269c1b99d35684bb7dd29ed
+  TEST_NAME: 'reports a Meet product redirect'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.12.1'
+      - name: Install locked workspace dependencies
+        run: |
+          npm install --global pnpm@12.15.0
+          pnpm install --frozen-lockfile --prefer-offline --ignore-scripts
+      - name: Prove focused redirect regression test fails on upstream source
+        shell: bash
+        run: |
+          set -euo pipefail
+          path=extensions/google-meet/src/transports/google-meet-page-scripts.ts
+          output="$RUNNER_TEMP/meet-221998-red.log"
+          git fetch --no-tags --depth=1 https://github.com/openclaw/openclaw.git "$UPSTREAM_BASE"
+          git restore --source=FETCH_HEAD --worktree -- "$path"
+          restore_source() { git restore --source=HEAD --worktree -- "$path"; }
+          trap restore_source EXIT
+
+          if pnpm test:extension google-meet --maxWorkers=1 --reporter=verbose -t "$TEST_NAME" >"$output" 2>&1; then
+            cat "$output"
+            echo 'Expected the focused redirect regression test to fail against upstream source.' >&2
+            exit 1
+          fi
+          cat "$output"
+          if ! grep -Eq "(FAIL|×|❯).*${TEST_NAME}" "$output"; then
+            echo 'The named redirect test was not reported as failed; this does not prove the regression.' >&2
+            exit 1
+          fi
+          if ! grep -Eq 'AssertionError|expected .* to (match|contain|be|equal)|Expected:|Received:' "$output"; then
+            echo 'The test failed without an assertion-style diagnostic; this does not prove the regression.' >&2
+            exit 1
+          fi
+          restore_source
+          trap - EXIT
+      - name: Run all Google Meet extension tests
+        if: ${{ !cancelled() }}
+        run: pnpm test:extension google-meet --maxWorkers=1
+      - name: Run issue acceptance tests
+        if: ${{ !cancelled() }}
+        run: pnpm test extensions/google-meet/src/transports/chrome.test.ts extensions/google-meet/src/transports/google-meet-playback-observation.test.ts --maxWorkers=1
+      - name: Typecheck Google Meet
+        if: ${{ !cancelled() }}
+        run: pnpm exec tsgo --noEmit -p extensions/google-meet/tsconfig.json
+      - name: Lint changed Google Meet files
+        if: ${{ !cancelled() }}
+        run: node scripts/run-oxlint.mjs --tsconfig extensions/tsconfig.json extensions/google-meet/src/transports/google-meet-page-scripts.ts extensions/google-meet/src/transports/chrome.test.ts extensions/google-meet/src/transports/google-meet-playback-observation.test.ts
+      - name: Format changed Google Meet files
+        if: ${{ !cancelled() }}
+        run: pnpm format:check --no-error-on-unmatched-pattern -- extensions/google-meet/src/transports/google-meet-page-scripts.ts extensions/google-meet/src/transports/chrome.test.ts extensions/google-meet/src/transports/google-meet-playback-observation.test.ts
+      - name: Check patch whitespace against upstream
+        if: ${{ !cancelled() }}
+        run: git diff --check "$UPSTREAM_BASE" HEAD
